@@ -211,6 +211,7 @@ class Persistence:
             # Índices estratégicos
             c.execute("CREATE INDEX IF NOT EXISTS idx_tasks_next_run ON tasks(next_run, status)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_timestamp ON snapshots(timestamp)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_token_log_timestamp ON token_log(timestamp)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_api_errors_source ON api_errors(source, id)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_device_ips_last_seen ON device_ips(last_seen)")
@@ -728,6 +729,25 @@ class Persistence:
             rows = c.fetchall()
 
             return [{"timestamp": r[0], **json.loads(r[1])} for r in rows]
+
+    @staticmethod
+    def get_connectivity_samples(start: datetime, end: datetime) -> List[Dict[str, Any]]:
+        # Snapshots do coletor usam timestamps UTC sem sufixo.
+        bounds = tuple(value.astimezone(timezone.utc).replace(tzinfo=None).isoformat() for value in (start, end))
+        with closing(sqlite3.connect(_get_db_path())) as conn:
+            rows = conn.execute(
+                """
+                SELECT timestamp, json_extract(data, '$.connectivity')
+                FROM snapshots
+                WHERE timestamp >= ? AND timestamp < ?
+                ORDER BY timestamp
+                """,
+                bounds,
+            )
+            return [
+                {"timestamp": timestamp, **json.loads(metrics)}
+                for timestamp, metrics in rows if metrics
+            ]
 
     @staticmethod
     def get_snapshot_before(minutes: int) -> Optional[Dict[str, Any]]:

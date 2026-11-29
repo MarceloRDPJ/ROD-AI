@@ -77,6 +77,11 @@ class CollectorService:
         # PERSISTÊNCIA
         # =========================
         try:
+            snapshot["connectivity"] = await NetworkModule.get_ping_metrics()
+        except Exception:
+            logger.exception("Falha ao medir conectividade")
+
+        try:
             Persistence.save_snapshot(snapshot)
         except Exception:
             logger.exception("Falha ao salvar snapshot")

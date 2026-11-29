@@ -1,10 +1,12 @@
 import logging
 import asyncio
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
+from statistics import median
+from urllib.parse import urlsplit
 from jarvis.database.persistence import Persistence
 from jarvis.config import Config
-from jarvis.modules.system import SystemModule
-from jarvis.modules.network import NetworkModule
+from jarvis.tools.rss_reader import read_feeds
 from jarvis.core.telegram_safe import safe_send_message
 from jarvis.core.utils import schedule_is_due
 
@@ -81,58 +83,75 @@ class ReporterService:
             logger.error(f"Falha ao enviar relatorio semanal: {e}")
 
     async def _build_daily_report(self) -> str:
-        tokens = Persistence.get_token_usage_today()
-        unknown = Persistence.get_unknown_queries_today()
-        errors = Persistence.get_api_errors_today()
+        now = datetime.now(Config.TZ)
+        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+        network, news = await asyncio.gather(
+            asyncio.to_thread(self._connection_summary, start, end),
+            asyncio.to_thread(self._tech_headlines, now),
+        )
+        return f"☀️ Boletim ROD · {now:%d/%m}\n\n🌐 Conexão de ontem · {start:%d/%m}\n{network}\n\n📰 Tecnologia hoje\n{news}"
 
-        sys_info = "N/A"
-        uptime = "N/A"
-        system_error = None
-        try:
-            raw = await SystemModule.get_raw_status()
-            t = f"{raw['temperature_c']}C" if raw.get('temperature_c') else "N/A"
-            uptime = str(timedelta(seconds=raw['uptime_seconds']))
-            sys_info = f"CPU: {raw['cpu_percent']}% | RAM: {raw['memory']['percent']}% | Temp: {t}"
-        except Exception as e:
-            system_error = str(e)
-            logger.exception("Falha ao coletar dados de sistema para relatório")
+    @staticmethod
+    def _connection_summary(start: datetime, end: datetime) -> str:
+        samples = [
+            row for row in Persistence.get_connectivity_samples(start, end)
+            if isinstance(row.get("success"), bool)
+        ]
+        if not samples:
+            return "Sem medições de conexão nesse dia."
 
-        net_info = "N/A"
-        network_error = None
-        try:
-            ping = await NetworkModule.get_ping_metrics()
-            s = "Online" if ping.get('success') else "Offline"
-            l = ping.get('latency_ms', 'N/A')
-            net_info = f"{s} ({l}ms)"
-        except Exception as e:
-            network_error = str(e)
-            logger.exception("Falha ao coletar dados de rede para relatório")
+        failures = 0
+        periods = 0
+        previous_failure = False
+        previous_time = None
+        latencies = []
+        for sample in samples:
+            measured_at = datetime.fromisoformat(sample["timestamp"])
+            if not sample["success"]:
+                failures += 1
+                if not previous_failure or measured_at - previous_time > timedelta(minutes=2):
+                    periods += 1
+            elif isinstance(sample.get("latency_ms"), (int, float)):
+                latencies.append(sample["latency_ms"])
+            previous_failure = not sample["success"]
+            previous_time = measured_at
 
-        msg = "Bom dia! Relatorio Diario — ROD do Cerrado\n\n"
-        msg += f"Sistema: {sys_info}\n"
-        msg += f"Uptime: {uptime}\n"
-        msg += f"Internet: {net_info}\n\n"
+        lines = [f"• {failures} de {len(samples)} testes sem resposta"]
+        if failures:
+            lines.append(f"• Sequências de falhas observadas: {periods}")
+        if latencies:
+            lines.append(f"• Latência mediana: {median(latencies):.0f} ms")
+        first, last = (
+            datetime.fromisoformat(row["timestamp"]).replace(tzinfo=timezone.utc).astimezone(Config.TZ)
+            for row in (samples[0], samples[-1])
+        )
+        lines.append(f"• Registros entre {first:%H:%M} e {last:%H:%M}")
+        return "\n".join(lines)
 
-        if system_error:
-            msg += f"Aviso sistema: dados indisponiveis ({system_error[:80]})\n"
-        if network_error:
-            msg += f"Aviso rede: dados indisponiveis ({network_error[:80]})\n"
-
-        if tokens['calls'] > 0:
-            msg += f"IA registrada: {tokens['calls']} chamadas | {tokens['total']} tokens | ${tokens['cost']:.6f}\n"
-        else:
-            msg += "IA: nenhuma chamada externa registrada hoje. Isso depende da instrumentacao atual.\n"
-
-        if unknown:
-            msg += f"{len(unknown)} consultas nao reconhecidas\n"
-
-        if errors:
-            msg += f"{len(errors)} erros de API\n"
-        else:
-            msg += "Zero erros de API\n"
-
-        msg += "\nDica: Me pergunte 'gastos' pra ver o consumo de IA em detalhes."
-        return msg
+    @staticmethod
+    def _tech_headlines(now: datetime) -> str:
+        seen = set()
+        lines = []
+        for item in read_feeds(limit=20, fallback=("https://tecnoblog.net/feed/",)):
+            try:
+                try:
+                    published = parsedate_to_datetime(item.published)
+                except ValueError:
+                    published = datetime.fromisoformat(item.published)
+                if published.tzinfo is None or published.astimezone(Config.TZ).date() != now.date():
+                    continue
+                link = urlsplit(item.link)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            title = " ".join(item.title.split())
+            if not title or link.scheme != "https" or not link.hostname or item.link in seen:
+                continue
+            seen.add(item.link)
+            lines.append(f"• {title[:130]}\n  {item.link}")
+            if len(lines) == 3:
+                break
+        return "\n\n".join(lines) or "Sem manchetes de hoje disponíveis."
 
     async def _build_weekly_report(self) -> str:
         tokens = Persistence.get_token_usage_today()

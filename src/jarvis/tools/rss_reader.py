@@ -17,12 +17,12 @@ class RSSItem:
     summary: str
 
 
-def read_feeds(limit: int = 5) -> List[RSSItem]:
-    if not Config.RSS_FEEDS_ENABLED or not Config.RSS_FEEDS:
+def read_feeds(limit: int = 5, *, fallback: tuple[str, ...] = ()) -> List[RSSItem]:
+    if not Config.RSS_FEEDS_ENABLED:
         return []
 
     items = []
-    for feed_url in Config.RSS_FEEDS:
+    for feed_url in Config.RSS_FEEDS or fallback:
         result = fetch_url(feed_url)
         if not result.ok:
             logger.warning(f"RSS indisponível: {feed_url} ({result.error})")

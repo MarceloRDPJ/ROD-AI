@@ -231,21 +231,14 @@ async def test_weekly_report_fires_on_monday_within_window(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_daily_report_reports_system_failure_instead_of_inventing_data(monkeypatch):
-    monkeypatch.setattr(
-        SystemModule, "get_raw_status", AsyncMock(side_effect=OSError("sem /proc"))
-    )
-    from jarvis.modules.network import NetworkModule
-    monkeypatch.setattr(
-        NetworkModule, "get_ping_metrics",
-        AsyncMock(return_value={"success": True, "latency_ms": 12}),
-    )
+async def test_daily_report_reports_missing_history_without_inventing_data(monkeypatch):
+    monkeypatch.setattr("jarvis.services.reporter.read_feeds", lambda **kwargs: [])
     reporter = ReporterService(AsyncMock())
 
     report = await reporter._build_daily_report()
 
-    assert "Aviso sistema: dados indisponiveis" in report
-    assert "Online (12ms)" in report
+    assert "Sem medições de conexão nesse dia." in report
+    assert "Sem manchetes de hoje disponíveis." in report
 
 
 @pytest.mark.asyncio

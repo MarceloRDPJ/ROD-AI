@@ -18,6 +18,10 @@ O dossiê de um dispositivo mostra histórico e atividade DNS verificáveis. Ele
 
 ## Organização pessoal
 
+- `relatório diário` mostra o boletim das 7h sob demanda, com testes de conexão de ontem, latência mediana e até três manchetes de tecnologia publicadas hoje.
+
+O histórico de conexão começa após a atualização. O boletim conta testes sem resposta e sequências observadas pelo Pi. Intervalos sem coleta não comprovam queda. As manchetes usam o RSS configurado ou o feed do Tecnoblog quando `RSS_FEEDS` está vazio. Desative com `RSS_FEEDS_ENABLED=false`.
+
 - `menu agenda`, `meus lembretes`
 - criação, listagem e cancelamento de lembretes
 - registro e resumo de hidratação

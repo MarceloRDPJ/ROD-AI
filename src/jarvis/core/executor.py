@@ -485,54 +485,9 @@ class Executor:
 
     @staticmethod
     async def _get_daily_report() -> str:
-        from jarvis.database.persistence import Persistence
-        from jarvis.modules.network import NetworkModule
-        from jarvis.modules.system import SystemModule
-        import os
+        from jarvis.services.reporter import ReporterService
 
-        # Token usage
-        tokens = Persistence.get_token_usage_today()
-        unknown = Persistence.get_unknown_queries_today()
-        errors = Persistence.get_api_errors_today()
-
-        # System status
-        try:
-            raw = await SystemModule.get_raw_status()
-            temp = f"{raw['temperature_c']}C" if raw.get('temperature_c') else "N/A"
-            uptime = str(__import__('datetime').timedelta(seconds=raw['uptime_seconds']))
-            sys_info = f"CPU: {raw['cpu_percent']}% | RAM: {raw['memory']['percent']}% | Temp: {temp}"
-        except:
-            sys_info = "N/A"
-
-        # Internet
-        try:
-            ping = await NetworkModule.get_ping_metrics()
-            net = "Online" if ping.get('success') else "Offline"
-            lat = ping.get('latency_ms', 'N/A')
-            net_info = f"{net} ({lat}ms)"
-        except:
-            net_info = "N/A"
-
-        msg = "📋 *Relatório Diário — ROD do Cerrado*\n\n"
-        msg += f"🖥️ *Sistema*\n{sys_info}\nUptime: {uptime}\n\n"
-        msg += f"🌐 *Internet*\n{net_info}\n\n"
-        msg += f"🤖 *IA Local / Gratuita*\n"
-        msg += f"• {tokens['calls']} chamadas · {tokens['total']} tokens\n"
-        msg += f"• Custo: ${tokens['cost']:.6f}\n\n"
-
-        if unknown:
-            msg += f"❓ *Consultas não reconhecidas:* {len(unknown)}\n"
-            for q in unknown[:5]:
-                msg += f"• _{q['query'][:50]}_\n"
-            msg += "\n"
-
-        if errors:
-            msg += f"⚠️ *Erros de API:* {len(errors)}\n\n"
-        else:
-            msg += "✅ *Nenhum erro de API hoje.*\n\n"
-
-        msg += "_Relatório 100% local — zero tokens gastos para gerar isso._"
-        return msg
+        return await ReporterService(None)._build_daily_report()
 
     @staticmethod
     def _get_unknown_queries() -> str:
